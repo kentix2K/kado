@@ -1,5 +1,5 @@
 //! Kado : interface Slint. Toute la logique métier est dans `kado-core`.
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -52,6 +52,8 @@ struct App {
     ui: slint::Weak<AppWindow>,
     course: Course,
     index: check::Index,
+    /// Synonymes du DLC 1, construits à la première réponse qui en a besoin.
+    dlc_index: OnceCell<check::Index>,
     romanizer: Romanizer,
     settings: Settings,
     progress: Progress,
@@ -175,7 +177,10 @@ impl App {
 
     /// 0 écrire, 1 retourner, 2 particules.
     fn kind(&self, u: Unit, c: &Card) -> i32 {
-        if !self.settings.write || (c.deck == Deck::S && u.dir == Dir::K) {
+        if !self.settings.write
+            || (c.deck == Deck::S && u.dir == Dir::K)
+            || (c.deck.is_script() && u.dir == Dir::F)
+        {
             1
         } else if c.deck == Deck::P {
             2
@@ -198,8 +203,8 @@ impl App {
         let retry = self.session.as_ref().is_some_and(Session::is_retry);
         study.set_tag(
             format!(
-                "Leçon {} · {}{}",
-                lesson.map_or("", |l| l.label.as_str()),
+                "{}{}{}",
+                lesson.map_or(String::new(), |l| format!("Leçon {} · ", l.label)),
                 c.deck.label(),
                 if retry { " · encore une fois" } else { "" }
             )
@@ -209,6 +214,9 @@ impl App {
             match (c.deck, u.dir) {
                 (Deck::P, _) => "Complète avec les particules",
                 (Deck::C, _) => "Conjugue",
+                (Deck::H | Deck::T | Deck::J, Dir::F) => "Trace-le de mémoire",
+                (Deck::H | Deck::T, Dir::K) => "Écris la lecture en rōmaji",
+                (Deck::J, Dir::K) => "Donne un sens en français",
                 (_, Dir::F) => "Écris en kana",
                 (_, Dir::K) => "Traduis en français",
             }
@@ -220,11 +228,27 @@ impl App {
         // Au dos d'une carte conjugaison la forme demandée reste affichée.
         study.set_detail(match c.deck {
             Deck::C => format!("{}\n{}", c.form, c.base).into(),
+            Deck::J => c.form.as_str().into(),
+            // Le rōmaji seul ne distingue pas じ de ぢ.
+            Deck::H | Deck::T if to_kana && !c.note.is_empty() => {
+                format!("{} · série du d", c.form).into()
+            }
+            Deck::H | Deck::T => c.form.as_str().into(),
+            // Beaucoup d'homophones : le kanji dit duquel il s'agit.
+            Deck::D if !to_kana => c.kanji.as_str().into(),
             Deck::P if kind == 1 => c.kana.as_str().into(),
             _ => SharedString::new(),
         });
         study.set_kind(kind);
         study.set_to_kana(to_kana);
+        study.set_placeholder(
+            match (to_kana, c.deck.is_kana()) {
+                (true, _) => "rōmaji ou kana",
+                (_, true) => "en rōmaji",
+                _ => "en français",
+            }
+            .into(),
+        );
         study.set_preview(SharedString::new());
         study.set_answered(false);
         study.set_given(SharedString::new());
@@ -327,15 +351,19 @@ impl App {
         if text.trim().is_empty() {
             return;
         }
+        let index = if c.deck == Deck::D {
+            self.dlc_index
+                .get_or_init(|| check::Index::new(&self.course.cards, Deck::D))
+        } else {
+            &self.index
+        };
         let (verdict, given) = match u.dir {
+            Dir::K if c.deck.is_kana() => (check::check_reading(c, text), text.trim().to_string()),
             Dir::F => (
-                check::check_kana(c, text, &self.index),
+                check::check_kana(c, text, index),
                 check::romaji_to_hira(text.trim()),
             ),
-            Dir::K => (
-                check::check_fr(c, text, &self.index),
-                text.trim().to_string(),
-            ),
+            Dir::K => (check::check_fr(c, text, index), text.trim().to_string()),
         };
         self.answer(verdict, &given);
     }
@@ -384,8 +412,9 @@ impl App {
         };
         study.set_answer_size(text_size(&answer));
         study.set_answer(answer.into());
-        let romaji = if self.settings.romaji {
-            let verb = c.deck == Deck::C && c.form.contains("dictionnaire");
+        let romaji = if self.settings.romaji && !c.deck.is_script() {
+            let verb = (c.deck == Deck::C && c.form.contains("dictionnaire"))
+                || (c.deck == Deck::D && c.form == "v");
             self.romanizer.romaji(c.japanese(), verb)
         } else {
             String::new()
@@ -447,7 +476,7 @@ impl App {
         summary.set_arc(arc(ratio).into());
         let missed = s.missed.iter().map(|u| {
             let c = &self.course.cards[u.card];
-            let fr = if c.form.is_empty() {
+            let fr = if c.deck != Deck::C {
                 c.fr.clone()
             } else {
                 format!("{} ({})", c.fr, c.form)
@@ -468,6 +497,9 @@ impl App {
 }
 
 fn text_size(s: &str) -> f32 {
+    if s.chars().count() <= 2 && s.chars().all(|c| c > '\u{3000}') {
+        return 84.0;
+    }
     let wide = s.chars().any(|c| ('ぁ'..='ヿ').contains(&c));
     let n = s.chars().count() * if wide { 2 } else { 1 };
     match n {
@@ -512,7 +544,8 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.global::<Theme>().set_font(font.into());
     let app = Rc::new(RefCell::new(App {
         ui: ui.as_weak(),
-        index: check::Index::new(&course.cards),
+        index: check::Index::new(&course.cards, Deck::V),
+        dlc_index: OnceCell::new(),
         romanizer: Romanizer::new(&course),
         course,
         settings,

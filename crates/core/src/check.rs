@@ -269,9 +269,10 @@ pub struct Index {
 }
 
 impl Index {
-    pub fn new(cards: &[Card]) -> Index {
+    /// Les synonymes d'un paquet : ceux du cours ne dépendent pas du DLC.
+    pub fn new(cards: &[Card], deck: Deck) -> Index {
         let mut ix = Index::default();
-        for c in cards.iter().filter(|c| c.deck == Deck::V) {
+        for c in cards.iter().filter(|c| c.deck == deck) {
             let (fr, kana) = (fr_alternatives(c), kana_alternatives(c));
             for f in &fr {
                 let set = ix.fr_to_kana.entry(f.clone()).or_default();
@@ -302,7 +303,7 @@ pub fn check_kana(card: &Card, input: &str, index: &Index) -> Verdict {
     if kana_alternatives(card).contains(&given) {
         return Verdict::Right;
     }
-    if card.deck == Deck::V && !card.fr.contains('(') {
+    if card.deck == Deck::D || (card.deck == Deck::V && !card.fr.contains('(')) {
         for f in fr_alternatives(card) {
             if index.fr_to_kana.get(&f).is_some_and(|s| s.contains(&given)) {
                 return Verdict::Other;
@@ -310,6 +311,16 @@ pub fn check_kana(card: &Card, input: &str, index: &Index) -> Verdict {
         }
     }
     Verdict::Wrong
+}
+
+/// Lecture d'un kana : en rōmaji, Hepburn ou variante.
+pub fn check_reading(card: &Card, input: &str) -> Verdict {
+    let given = input.trim().to_lowercase().replace('’', "'");
+    if given == card.fr || card.alts.contains(&given) {
+        Verdict::Right
+    } else {
+        Verdict::Wrong
+    }
 }
 
 fn near(a: &str, b: &str) -> bool {
@@ -349,4 +360,42 @@ pub fn check_particles(card: &Card, given: &[String]) -> Vec<bool> {
         alts.iter().any(|a| a == g)
     };
     card.answers.iter().enumerate().map(ok).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cards::Course;
+
+    #[test]
+    fn extra_decks() {
+        let course = Course::load();
+        let card = |id: &str| course.cards.iter().find(|c| c.id == id).unwrap();
+        for (id, text, ok) in [
+            ("t30ac", "GA ", true),
+            ("t30ac", "ka", false),
+            ("h3062", "ji", true),
+            ("h3062", "di", true),
+            ("t30ad30e3", "kya", true),
+            ("t30c730a3", "dhi", true),
+            ("h3057", "si", true),
+        ] {
+            assert_eq!(check_reading(card(id), text) == Verdict::Right, ok, "{id}");
+        }
+        // Chaque carte accepte sa propre réponse.
+        let ix = Index::new(&course.cards, Deck::D);
+        for c in course.cards.iter().filter(|c| c.lessons.is_empty()) {
+            if c.deck.is_kana() {
+                assert_eq!(check_reading(c, &c.fr), Verdict::Right);
+                continue;
+            }
+            let fr = drop_parens(&c.fr);
+            let fr = fr.split([',', ';', '/']).find(|f| !f.trim().is_empty());
+            let fr = fr.unwrap();
+            assert_ne!(check_fr(c, fr, &ix), Verdict::Wrong, "{} {fr}", c.kana);
+            if c.deck == Deck::D {
+                assert_eq!(check_kana(c, &c.kana, &ix), Verdict::Right, "{}", c.kana);
+            }
+        }
+    }
 }

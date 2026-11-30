@@ -43,7 +43,7 @@ pub fn load(path: &Path, course: &Course) -> (Settings, Progress) {
     };
     let s = &root["settings"];
     if let Some(d) = s["decks"].as_array() {
-        for (i, v) in d.iter().take(4).enumerate() {
+        for (i, v) in d.iter().take(8).enumerate() {
             settings.decks[i] = v.as_bool().unwrap_or(false);
         }
     }
@@ -71,7 +71,10 @@ mod tests {
     #[test]
     fn round_trip() {
         let course = Course::load();
-        assert_eq!((course.cards.len(), course.lessons.len()), (1324, 20));
+        assert_eq!(
+            (course.cards.len(), course.lessons.len()),
+            (1324 + 12365, 20)
+        );
         let dir = std::env::temp_dir().join(format!("kado-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("progress.json");

@@ -152,12 +152,19 @@ export component HomePage inherits Rectangle {
             }
 
             Title { text: "Paquets"; }
-            for row in 2: HorizontalLayout {
+            for row in 4: HorizontalLayout {
                 spacing: 10px;
                 for col in 2: DeckButton {
                     d: Home.decks[row * 2 + col];
                     clicked => { Home.toggle-deck(row * 2 + col); }
                 }
+            }
+
+            Text {
+                text: "Kana, kanji et DLC 1 ne dépendent pas des leçons. Kana et kanji : lecture ; « Les deux » ajoute le tracé de mémoire.";
+                color: Theme.ink-soft;
+                font-size: 13px;
+                wrap: word-wrap;
             }
 
             Title { text: "Sens"; }
@@ -263,6 +270,12 @@ export component HomePage inherits Rectangle {
                 text: "Remettre la progression à zéro";
                 kind: 2;
                 clicked => { root.confirm = true; }
+            }
+            Text {
+                text: "Kanji et DLC 1 : d'après JMdict et KANJIDIC2, © Electronic Dictionary Research and Development Group (edrdg.org), licence CC BY-SA 4.0. Données triées et abrégées, quelques sens de kanji ajoutés.";
+                color: Theme.ink-soft;
+                font-size: 12px;
+                wrap: word-wrap;
             }
         }
     }

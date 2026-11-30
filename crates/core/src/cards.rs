@@ -2,6 +2,8 @@
 use serde_json::Value;
 
 const JSON: &str = include_str!("../../../data/cards.json");
+/// Kana, kanji et DLC 1, produits par `tools/make_extra.py`.
+const EXTRA: &str = include_str!("../../../data/extra.tsv");
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Deck {
@@ -9,13 +11,25 @@ pub enum Deck {
     S,
     P,
     C,
+    /// Hiragana
+    H,
+    /// Katakana
+    T,
+    /// Kanji usuels
+    J,
+    /// DLC 1
+    D,
 }
 
-pub const DECKS: [(Deck, &str); 4] = [
+pub const DECKS: [(Deck, &str); 8] = [
     (Deck::V, "Vocabulaire"),
     (Deck::S, "Phrases"),
     (Deck::P, "Particules"),
     (Deck::C, "Conjugaison"),
+    (Deck::H, "Hiragana"),
+    (Deck::T, "Katakana"),
+    (Deck::J, "Kanji"),
+    (Deck::D, "DLC 1"),
 ];
 
 impl Deck {
@@ -24,6 +38,13 @@ impl Deck {
     }
     pub fn label(self) -> &'static str {
         DECKS[self.index()].1
+    }
+    pub fn is_kana(self) -> bool {
+        matches!(self, Deck::H | Deck::T)
+    }
+    /// Paquets qui apprennent à lire un signe.
+    pub fn is_script(self) -> bool {
+        self.is_kana() || self == Deck::J
     }
 }
 
@@ -80,6 +101,38 @@ fn no(v: &Value) -> LessonNo {
     (v.as_f64().unwrap_or(0.0) * 10.0).round() as LessonNo
 }
 
+/// Une ligne de `extra.tsv`. Ces cartes n'ont pas de leçon.
+fn extra(line: &str) -> Option<Card> {
+    let mut cols = line.split('\t');
+    let deck = match cols.next()? {
+        "h" => Deck::H,
+        "t" => Deck::T,
+        "j" => Deck::J,
+        "d" => Deck::D,
+        _ => return None,
+    };
+    let mut col = || cols.next().unwrap_or_default().to_string();
+    Some(Card {
+        id: col(),
+        deck,
+        lessons: Vec::new(),
+        fr: col(),
+        fr_hidden: String::new(),
+        kana: col(),
+        kanji: col(),
+        note: col(),
+        form: col(),
+        base: String::new(),
+        alts: col()
+            .split('|')
+            .filter(|a| !a.is_empty())
+            .map(String::from)
+            .collect(),
+        answers: Vec::new(),
+        filled: String::new(),
+    })
+}
+
 impl Course {
     pub fn load() -> Course {
         // Le fichier est dans le binaire : s'il était illisible, les tests échoueraient.
@@ -92,7 +145,7 @@ impl Course {
                 title: s(&l[2]),
             })
             .collect();
-        let cards = list(&root["cards"])
+        let mut cards: Vec<Card> = list(&root["cards"])
             .iter()
             .map(|c| Card {
                 id: s(&c["id"]),
@@ -118,6 +171,7 @@ impl Course {
                 filled: s(&c["filled"]),
             })
             .collect();
+        cards.extend(EXTRA.lines().filter_map(extra));
         Course { lessons, cards }
     }
 

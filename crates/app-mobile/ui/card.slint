@@ -19,6 +19,7 @@ export global Study {
     // Change à chaque carte : le champ se vide et reprend le clavier.
     in property <int> generation;
     in property <bool> to-kana;
+    in property <string> placeholder;
     in property <string> preview;
     in property <[SegRow]> rows;
     in property <[string]> particles;
@@ -247,7 +248,7 @@ export component CardPage inherits Rectangle {
                 background: Theme.paper;
                 Text {
                     x: 14px;
-                    text: Study.to-kana ? "rōmaji ou kana" : "en français";
+                    text: Study.placeholder;
                     color: Theme.ink-soft;
                     visible: input.text == "";
                 }

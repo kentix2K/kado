@@ -51,7 +51,7 @@ pub fn answer(prev: Option<State>, right: bool, today: i64) -> State {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
-    pub decks: [bool; 4],
+    pub decks: [bool; 8],
     pub lessons: Vec<LessonNo>,
     /// 0 : FR → かな, 1 : かな → FR, 2 : les deux.
     pub dir: i32,
@@ -64,7 +64,7 @@ pub struct Settings {
 impl Settings {
     pub fn default_for(course: &Course) -> Settings {
         Settings {
-            decks: [true, false, false, false],
+            decks: [true, false, false, false, false, false, false, false],
             lessons: course.lessons.iter().map(|l| l.no).collect(),
             dir: 0,
             write: true,
@@ -76,6 +76,8 @@ impl Settings {
 
     pub fn dirs(&self, deck: Deck) -> &'static [Dir] {
         match (deck, self.dir) {
+            // Un signe se lit ; le tracer de mémoire ne vient qu'avec « Les deux ».
+            (Deck::H | Deck::T | Deck::J, 0 | 1) => &[Dir::K],
             (Deck::P | Deck::C, _) | (_, 0) => &[Dir::F],
             (_, 1) => &[Dir::K],
             _ => &[Dir::F, Dir::K],
@@ -85,7 +87,9 @@ impl Settings {
     pub fn units(&self, course: &Course) -> Vec<Unit> {
         let mut out = Vec::new();
         for (i, c) in course.cards.iter().enumerate() {
-            if self.decks[c.deck.index()] && c.lessons.iter().any(|l| self.lessons.contains(l)) {
+            if self.decks[c.deck.index()]
+                && (c.lessons.is_empty() || c.lessons.iter().any(|l| self.lessons.contains(l)))
+            {
                 out.extend(self.dirs(c.deck).iter().map(|&dir| Unit { card: i, dir }));
             }
         }
@@ -146,7 +150,7 @@ pub fn compose(
 ) -> Vec<Unit> {
     let n = settings.length;
     let mut seen: Vec<(i64, Unit)> = Vec::new();
-    let mut fresh: [Vec<Unit>; 4] = Default::default();
+    let mut fresh: [Vec<Unit>; 8] = Default::default();
     for u in settings.units(course) {
         let c = &course.cards[u.card];
         match progress.get(&key(c, u.dir)) {
@@ -324,7 +328,7 @@ mod tests {
     fn series_mix() {
         let course = Course::load();
         let mut st = Settings::default_for(&course);
-        st.decks = [true; 4];
+        st.decks = [true, true, true, true, false, false, false, false];
         st.dir = 2;
         let mut p = Progress::new();
         for c in course.cards.iter().take(50) {
