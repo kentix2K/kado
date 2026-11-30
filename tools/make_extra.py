@@ -161,6 +161,22 @@ print("mots disponibles :", len(words))
 for _, seq, fr, k, kanji, verb, alts in words[:10000]:
     add("d", f"d{seq}", fr, k, kanji, "", verb, alts)
 
+# --- relecture : francais (et parfois lecture) corriges, par id ----------------
+fixes = [l.split("	") for l in (ROOT / "data/corrections.tsv").read_text(encoding="utf8").splitlines()]
+fixes = {i: (fr, kana_) for i, fr, kana_ in fixes}
+for n, l in enumerate(out):
+    c = l.split("	")
+    fr, reading = fixes.pop(c[1], ("", ""))
+    if fr:
+        c[2] = fr
+    if reading:
+        c[7] = "|".join([c[3]] + [a for a in c[7].split("|") if a and a != reading])
+        c[3] = reading
+    if c[0] == "j":
+        c[2] = c[2].replace("; (kokuji)", "").replace("; 10**32", "")
+    out[n] = "	".join(c)
+assert not fixes, fixes
+
 ids = [l.split("\t")[1] for l in out]
 assert len(ids) == len(set(ids)) and not set(ids) & {c["id"] for c in course}
 assert all(l.count("\t") == 7 for l in out)
