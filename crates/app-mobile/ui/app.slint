@@ -1,0 +1,34 @@
+// Kado : fenêtre principale. Trois écrans : accueil, carte, bilan.
+import { Theme } from "theme.slint";
+import { HomePage, Home, DeckItem, LessonItem } from "home.slint";
+import { CardPage, Study, Seg, SegRow } from "card.slint";
+import { SummaryPage, Summary, MissedItem } from "summary.slint";
+
+export { Theme, Home, DeckItem, LessonItem, Study, Seg, SegRow, Summary, MissedItem }
+
+export component AppWindow inherits Window {
+    title: "Kado";
+    preferred-width: 393px;
+    preferred-height: 852px;
+    background: Theme.bg;
+    default-font-size: 16px;
+    default-font-family: Theme.font;
+
+    in property <int> screen;
+    property <length> safe-top: max(self.safe-area-insets.top, 12px);
+    property <length> safe-bottom: max(self.safe-area-insets.bottom, 14px);
+    property <length> bottom: max(root.safe-bottom, self.virtual-keyboard-size.height + 8px);
+
+    if root.screen == 0: HomePage {
+        safe-top: root.safe-top;
+        safe-bottom: root.safe-bottom;
+    }
+    if root.screen == 1: CardPage {
+        safe-top: root.safe-top;
+        bottom: root.bottom;
+    }
+    if root.screen == 2: SummaryPage {
+        safe-top: root.safe-top;
+        safe-bottom: root.safe-bottom;
+    }
+}

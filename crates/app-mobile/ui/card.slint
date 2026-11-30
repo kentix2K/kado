@@ -1,0 +1,310 @@
+import { Theme, Btn, Paper, Stamp } from "theme.slint";
+
+// Phrase à trous, déjà découpée en lignes par Rust. `hole` : numéro du trou, ou -1.
+// `state` : 0 à remplir, 1 juste, 2 faux.
+export struct Seg { text: string, hole: int, state: int, active: bool, width: length }
+export struct SegRow { segs: [Seg] }
+
+export global Study {
+    in property <float> progress;
+    in property <string> counter;
+    in property <string> tag;
+    in property <string> prompt;
+    in property <string> question;
+    in property <length> question-size: 30px;
+    in property <string> detail;
+    // 0 écrire, 1 retourner, 2 particules.
+    in property <int> kind;
+    in property <bool> answered;
+    // Change à chaque carte : le champ se vide et reprend le clavier.
+    in property <int> generation;
+    in property <bool> to-kana;
+    in property <string> preview;
+    in property <[SegRow]> rows;
+    in property <[string]> particles;
+    in property <bool> can-check;
+    // Retour. 0 raté, 1 juste, 2 autre réponse possible, 3 auto-évaluation.
+    in property <int> verdict;
+    in property <string> answer;
+    in property <length> answer-size: 32px;
+    in property <string> romaji;
+    in property <string> kanji;
+    in property <string> note;
+    in property <string> given;
+    callback quit();
+    callback edited(string);
+    callback check(string);
+    callback dont-know();
+    callback next();
+    callback was-right();
+    callback reveal();
+    callback grade(bool);
+    callback particle(int);
+    callback clear-hole(int);
+}
+
+component HoleRows inherits VerticalLayout {
+    alignment: center;
+    spacing: 8px;
+    for row in Study.rows: HorizontalLayout {
+        alignment: center;
+        spacing: 2px;
+        for s in row.segs: Rectangle {
+            width: s.width;
+            height: 42px;
+            border-radius: 8px;
+            border-width: s.hole >= 0 ? 2px : 0px;
+            border-color: s.state == 1 ? Theme.green : s.state == 2 ? Theme.red : s.active ? Theme.red : Theme.ink-soft;
+            background: s.hole < 0 ? transparent : s.active ? Theme.tint : Theme.paper;
+            Text {
+                text: s.text;
+                color: s.state == 1 ? Theme.green : s.state == 2 ? Theme.red : Theme.ink;
+                font-size: 24px;
+                horizontal-alignment: center;
+            }
+            TouchArea {
+                enabled: s.hole >= 0 && !Study.answered;
+                clicked => { Study.clear-hole(s.hole); }
+            }
+        }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    height: 50px;
+    horizontal-stretch: 1;
+    preferred-width: 40px;
+    min-width: 0px;
+    border-radius: 12px;
+    border-width: 1.5px;
+    border-color: Theme.ink-soft;
+    background: ta.pressed ? Theme.tint : Theme.paper;
+    Text { text: root.text; color: Theme.ink; font-size: 21px; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component CardPage inherits Rectangle {
+    in property <length> safe-top;
+    in property <length> bottom;
+
+    VerticalLayout {
+        padding: 16px;
+        padding-top: root.safe-top + 2px;
+        padding-bottom: root.bottom;
+        spacing: 10px;
+
+        HorizontalLayout {
+            height: 44px;
+            spacing: 12px;
+            Rectangle {
+                width: 44px;
+                border-radius: 22px;
+                background: quit.pressed ? Theme.tint : transparent;
+                Path {
+                    width: 18px;
+                    height: 18px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    stroke: Theme.ink;
+                    stroke-width: 2.5px;
+                    stroke-line-cap: round;
+                    commands: "M 3 3 L 21 21 M 21 3 L 3 21";
+                }
+                quit := TouchArea { clicked => { Study.quit(); } }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Rectangle {
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Theme.line;
+                    clip: true;
+                    Rectangle { x: 0; width: parent.width * Study.progress; background: Theme.fill; }
+                }
+            }
+            Text { text: Study.counter; color: Theme.ink; font-size: 16px; font-weight: 700; vertical-alignment: center; }
+        }
+
+        Paper {
+            vertical-stretch: 1;
+            min-height: 100px;
+            flick := Flickable {
+                content-height: max(self.height, body.preferred-height);
+                property <int> generation: Study.generation;
+                changed generation => { self.content-y = 0; }
+                body := VerticalLayout {
+                    width: flick.width;
+                    height: max(flick.height, self.preferred-height);
+                    padding: 14px;
+                    spacing: 6px;
+                    Text { text: Study.tag; color: Theme.ink-soft; font-size: 13px; }
+                    Text { text: Study.prompt; color: Theme.red; font-size: 15px; font-weight: 600; }
+                    VerticalLayout {
+                        vertical-stretch: 1;
+                        alignment: center;
+                        spacing: 8px;
+                        Text {
+                            text: Study.question;
+                            color: Theme.ink;
+                            font-size: Study.answered ? min(Study.question-size, 22px) : Study.question-size;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                        if Study.detail != "": Text {
+                            text: Study.detail;
+                            color: Theme.ink-soft;
+                            font-size: 18px;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                        if Study.kind == 2: HoleRows { }
+                        if Study.answered: Rectangle { height: 1px; background: Theme.ink-soft; }
+                        if Study.answered && Study.verdict == 0 && Study.given != "": HorizontalLayout {
+                            Rectangle {
+                                width: 100%;
+                                height: 28px;
+                                given := Text {
+                                    width: min(parent.width, self.preferred-width);
+                                    text: Study.given;
+                                    color: Theme.red;
+                                    font-size: 18px;
+                                    overflow: elide;
+                                }
+                                Rectangle { width: given.width + 8px; height: 2px; background: Theme.red; }
+                            }
+                        }
+                        if Study.answered: Text {
+                            text: Study.answer;
+                            color: Theme.ink;
+                            font-size: Study.answer-size;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                        if Study.answered && Study.romaji != "": Text {
+                            text: Study.romaji;
+                            color: Theme.ink-soft;
+                            font-size: 17px;
+                            wrap: char-wrap;
+                            horizontal-alignment: center;
+                        }
+                        if Study.answered && Study.kanji != "": Text {
+                            text: Study.kanji;
+                            color: Theme.ink;
+                            font-size: 22px;
+                            wrap: char-wrap;
+                            horizontal-alignment: center;
+                        }
+                        if Study.answered && Study.note != "": Text {
+                            text: Study.note;
+                            color: Theme.ink-soft;
+                            font-size: 15px;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+            }
+            // Le bloc est recréé à chaque réponse : l'animation du tampon rejoue.
+            if Study.answered && Study.verdict < 3: Stamp {
+                x: parent.width - self.width - 10px;
+                y: 6px;
+                ok: Study.verdict != 0;
+            }
+        }
+
+        if Study.answered && Study.verdict < 3: Text {
+            text: Study.verdict == 0 ? "Raté" : Study.verdict == 1 ? "Juste" : "Juste, autre réponse possible";
+            color: Study.verdict == 0 ? Theme.red : Theme.green;
+            font-size: 18px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+
+        // Le champ reste en place pendant le retour (réduit à un point), pour que le clavier
+        // reste ouvert et qu'Entrée passe à la carte suivante.
+        if Study.kind == 0: VerticalLayout {
+            spacing: 4px;
+            if Study.to-kana && !Study.answered: Text {
+                height: 26px;
+                text: Study.preview;
+                color: Theme.ink;
+                font-size: 20px;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                height: Study.answered ? 1px : 52px;
+                opacity: Study.answered ? 0 : 1;
+                clip: true;
+                border-radius: 12px;
+                border-width: 1.5px;
+                border-color: input.has-focus ? Theme.ink : Theme.line;
+                background: Theme.paper;
+                Text {
+                    x: 14px;
+                    text: Study.to-kana ? "rōmaji ou kana" : "en français";
+                    color: Theme.ink-soft;
+                    visible: input.text == "";
+                }
+                input := TextInput {
+                    property <int> generation: Study.generation;
+                    changed generation => {
+                        self.text = "";
+                        self.focus();
+                    }
+                    init => { self.focus(); }
+                    x: 14px;
+                    width: parent.width - 28px;
+                    height: 52px;
+                    font-size: 20px;
+                    color: Theme.ink;
+                    single-line: true;
+                    vertical-alignment: center;
+                    edited => { Study.edited(self.text); }
+                    accepted => {
+                        if (Study.answered) { Study.next(); } else { Study.check(self.text); }
+                    }
+                }
+            }
+            if !Study.answered: Rectangle { height: 2px; }
+            if !Study.answered: HorizontalLayout {
+                spacing: 10px;
+                Btn { text: "Je ne sais pas"; kind: 1; clicked => { Study.dont-know(); } }
+                Btn { text: "Vérifier"; clicked => { Study.check(input.text); } }
+            }
+        }
+
+        if Study.kind == 2 && !Study.answered: VerticalLayout {
+            spacing: 8px;
+            for r in 2: HorizontalLayout {
+                spacing: 6px;
+                for c in 6: Chip {
+                    text: Study.particles[r * 6 + c];
+                    clicked => { Study.particle(r * 6 + c); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Btn { text: "Je ne sais pas"; kind: 1; clicked => { Study.dont-know(); } }
+                Btn { text: "Vérifier"; enabled: Study.can-check; clicked => { Study.check(""); } }
+            }
+        }
+
+        if Study.kind == 1 && !Study.answered: Btn { text: "Voir la réponse"; clicked => { Study.reveal(); } }
+        if Study.answered && Study.verdict == 3: HorizontalLayout {
+            spacing: 10px;
+            Btn { text: "À revoir"; kind: 2; clicked => { Study.grade(false); } }
+            Btn { text: "Je savais"; clicked => { Study.grade(true); } }
+        }
+        if Study.answered && Study.verdict < 3: HorizontalLayout {
+            spacing: 10px;
+            if Study.verdict == 0: Btn { text: "J'avais juste"; kind: 1; clicked => { Study.was-right(); } }
+            Btn { text: "Suivante"; clicked => { Study.next(); } }
+        }
+    }
+}

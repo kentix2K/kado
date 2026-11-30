@@ -1,0 +1,9 @@
+[package]
+name = "kado-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
+unicode-normalization = "0.1"

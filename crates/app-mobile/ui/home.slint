@@ -1,0 +1,317 @@
+import { Theme, Btn, Paper, Segmented } from "theme.slint";
+
+export struct DeckItem { name: string, count: int, on: bool }
+export struct LessonItem { label: string, title: string, on: bool, seen: float, known: float }
+
+export global Home {
+    in property <int> due;
+    in property <int> fresh;
+    in property <int> known;
+    in property <int> available;
+    in property <[DeckItem]> decks;
+    in property <[LessonItem]> lessons;
+    in property <int> dir;
+    in property <bool> write;
+    in property <int> length;
+    in property <bool> shuffle;
+    in property <bool> romaji;
+    in property <string> error;
+    callback toggle-deck(int);
+    callback toggle-lesson(int);
+    callback pick-lessons(int);
+    callback set-dir(int);
+    callback set-write(bool);
+    callback set-length(int);
+    callback set-shuffle(bool);
+    callback set-romaji(bool);
+    callback reset();
+    callback start();
+}
+
+component Counter inherits Rectangle {
+    in property <int> value;
+    in property <string> label;
+    in property <color> tint: Theme.ink;
+    horizontal-stretch: 1;
+    preferred-width: 60px;
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: root.value;
+            color: root.tint;
+            font-size: 32px;
+            font-weight: 800;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.label;
+            color: Theme.ink-soft;
+            font-size: 14px;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component Title inherits Text {
+    color: Theme.ink;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    height: 42px;
+    horizontal-stretch: 1;
+    preferred-width: 60px;
+    border-radius: 21px;
+    border-width: 1.5px;
+    border-color: Theme.ink-soft;
+    background: ta.pressed ? Theme.tint : transparent;
+    Text {
+        text: root.text;
+        color: Theme.ink;
+        font-size: 15px;
+        font-weight: 600;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component DeckButton inherits Rectangle {
+    in property <DeckItem> d;
+    callback clicked;
+    height: 62px;
+    horizontal-stretch: 1;
+    preferred-width: 100px;
+    border-radius: 14px;
+    border-width: 1.5px;
+    border-color: root.d.on ? Theme.fill : Theme.line;
+    background: root.d.on ? Theme.fill : Theme.paper;
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: root.d.name;
+            color: root.d.on ? Theme.on-fill : Theme.ink;
+            font-size: 17px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.d.count + " cartes";
+            color: root.d.on ? Theme.on-fill : Theme.ink-soft;
+            font-size: 13px;
+            horizontal-alignment: center;
+        }
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+export component HomePage inherits Rectangle {
+    in property <length> safe-top;
+    in property <length> safe-bottom;
+    property <bool> confirm;
+
+    Flickable {
+        y: root.safe-top;
+        height: parent.height - root.safe-top - 70px - root.safe-bottom;
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: root.width;
+            padding: 16px;
+            padding-top: 6px;
+            spacing: 12px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Text {
+                    text: "Kado";
+                    color: Theme.ink;
+                    font-size: 34px;
+                    font-weight: 800;
+                }
+                Text {
+                    text: "カード";
+                    color: Theme.red;
+                    font-size: 20px;
+                    vertical-alignment: center;
+                }
+            }
+            Paper {
+                height: 91px;
+                HorizontalLayout {
+                    Counter { value: Home.due; label: "à revoir"; tint: Theme.red; }
+                    Counter { value: Home.fresh; label: "nouvelles"; }
+                    Counter { value: Home.known; label: "acquises"; tint: Theme.green; }
+                }
+            }
+            if Home.error != "": Text {
+                text: Home.error;
+                color: Theme.red;
+                wrap: word-wrap;
+            }
+
+            Title { text: "Paquets"; }
+            for row in 2: HorizontalLayout {
+                spacing: 10px;
+                for col in 2: DeckButton {
+                    d: Home.decks[row * 2 + col];
+                    clicked => { Home.toggle-deck(row * 2 + col); }
+                }
+            }
+
+            Title { text: "Sens"; }
+            Segmented {
+                options: ["FR → かな", "かな → FR", "Les deux"];
+                current: Home.dir;
+                picked(i) => { Home.set-dir(i); }
+            }
+            Title { text: "Mode de réponse"; }
+            Segmented {
+                options: ["Écrire", "Retourner la carte"];
+                current: Home.write ? 0 : 1;
+                picked(i) => { Home.set-write(i == 0); }
+            }
+            Title { text: "Longueur de la série"; }
+            Segmented {
+                options: ["10", "20", "40"];
+                current: Home.length == 10 ? 0 : Home.length == 20 ? 1 : 2;
+                picked(i) => { Home.set-length(i == 0 ? 10 : i == 1 ? 20 : 40); }
+            }
+            Title { text: "Nouvelles cartes"; }
+            Segmented {
+                options: ["Leçon par leçon", "Mélangées"];
+                current: Home.shuffle ? 1 : 0;
+                picked(i) => { Home.set-shuffle(i == 1); }
+            }
+            Title { text: "Rōmaji au dos"; }
+            Segmented {
+                options: ["Afficher", "Masquer"];
+                current: Home.romaji ? 0 : 1;
+                picked(i) => { Home.set-romaji(i == 0); }
+            }
+
+            Title { text: "Leçons"; }
+            HorizontalLayout {
+                spacing: 8px;
+                Chip { text: "Toutes"; clicked => { Home.pick-lessons(0); } }
+                Chip { text: "Jusqu'à la 8"; clicked => { Home.pick-lessons(1); } }
+                Chip { text: "Aucune"; clicked => { Home.pick-lessons(2); } }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                for l[i] in Home.lessons: Rectangle {
+                    height: 54px;
+                    border-radius: 12px;
+                    border-width: 1.5px;
+                    border-color: l.on ? Theme.ink : Theme.line;
+                    background: l.on ? Theme.tint : Theme.paper;
+                    Text {
+                        x: 12px;
+                        y: 8px;
+                        width: 50px;
+                        text: l.label;
+                        color: l.on ? Theme.ink : Theme.ink-soft;
+                        font-size: 16px;
+                        font-weight: 800;
+                    }
+                    Text {
+                        x: 64px;
+                        y: 9px;
+                        width: parent.width - 104px;
+                        text: l.title;
+                        color: l.on ? Theme.ink : Theme.ink-soft;
+                        font-size: 15px;
+                        overflow: elide;
+                    }
+                    if l.on: Path {
+                        x: parent.width - 30px;
+                        y: 12px;
+                        width: 16px;
+                        height: 14px;
+                        viewbox-width: 16;
+                        viewbox-height: 14;
+                        stroke: Theme.ink;
+                        stroke-width: 2.5px;
+                        stroke-line-cap: round;
+                        commands: "M 2 7 L 6 11 L 14 2";
+                    }
+                    Rectangle {
+                        x: 12px;
+                        y: 38px;
+                        width: parent.width - 24px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.line;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * l.seen;
+                            border-radius: 3px;
+                            background: Theme.ink-soft;
+                        }
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * l.known;
+                            border-radius: 3px;
+                            background: Theme.green;
+                        }
+                    }
+                    TouchArea { clicked => { Home.toggle-lesson(i); } }
+                }
+            }
+            Btn {
+                text: "Remettre la progression à zéro";
+                kind: 2;
+                clicked => { root.confirm = true; }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - self.height;
+        height: 70px + root.safe-bottom;
+        background: Theme.bg;
+        Btn {
+            x: 16px;
+            y: 8px;
+            width: parent.width - 32px;
+            text: Home.available > 0 ? "Commencer" : "Choisis un paquet et une leçon";
+            enabled: Home.available > 0;
+            clicked => { Home.start(); }
+        }
+    }
+
+    if root.confirm: Rectangle {
+        background: #00000099;
+        TouchArea { clicked => { root.confirm = false; } }
+        Rectangle {
+            x: 20px;
+            width: parent.width - 40px;
+            height: box.preferred-height;
+            y: (parent.height - self.height) / 2;
+            border-radius: 18px;
+            background: Theme.paper;
+            TouchArea { }
+            box := VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+                Title { text: "Tout remettre à zéro ?"; }
+                Text {
+                    text: "Toute la progression sera effacée. C'est définitif.";
+                    color: Theme.ink;
+                    wrap: word-wrap;
+                }
+                Btn {
+                    text: "Effacer la progression";
+                    kind: 2;
+                    clicked => { root.confirm = false; Home.reset(); }
+                }
+                Btn {
+                    text: "Annuler";
+                    kind: 1;
+                    clicked => { root.confirm = false; }
+                }
+            }
+        }
+    }
+}

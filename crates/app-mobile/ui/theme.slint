@@ -1,0 +1,126 @@
+// Cahier d'écolier japonais : papier quadrillé, encre indigo, tampon rouge.
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    in property <string> font;
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> bg: root.dark ? #12141d : #efe9d8;
+    out property <color> paper: root.dark ? #1c1f2c : #fdfaf0;
+    out property <color> grid: root.dark ? #2a2f42 : #e8e2ce;
+    out property <color> line: root.dark ? #343a50 : #d5cdb4;
+    out property <color> ink: root.dark ? #c3cdf8 : #26377a;
+    out property <color> ink-soft: root.dark ? #8f9ac4 : #6873a3;
+    out property <color> fill: root.dark ? #4257b0 : #26377a;
+    out property <color> fill-pressed: root.dark ? #32438c : #18255a;
+    out property <color> on-fill: #fdfaf0;
+    out property <color> tint: root.dark ? #2a3150 : #dfe3f2;
+    out property <color> red: root.dark ? #ee6b58 : #c8321f;
+    out property <color> green: root.dark ? #74c79a : #2d7d52;
+}
+
+// Bouton large, au pouce. `kind` : 0 plein, 1 contour, 2 rouge.
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <int> kind;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 54px;
+    horizontal-stretch: 1;
+    preferred-width: 100px;
+    min-width: 60px;
+    border-radius: 14px;
+    opacity: root.enabled ? 1 : 0.4;
+    border-width: root.kind == 0 ? 0px : 1.5px;
+    border-color: root.kind == 2 ? Theme.red : Theme.fill;
+    background: root.kind == 0 ? (ta.pressed ? Theme.fill-pressed : Theme.fill) : (ta.pressed ? Theme.tint : Theme.paper);
+    Text {
+        width: parent.width - 8px;
+        text: root.text;
+        color: root.kind == 0 ? Theme.on-fill : root.kind == 2 ? Theme.red : Theme.ink;
+        font-size: 17px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Papier quadrillé (genkō-yōshi).
+export component Paper inherits Rectangle {
+    background: Theme.paper;
+    border-radius: 16px;
+    border-width: 1.5px;
+    border-color: Theme.line;
+    clip: true;
+    property <length> step: 30px;
+    for i in 14: Rectangle {
+        x: (i + 1) * root.step;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Theme.grid;
+    }
+    for i in 30: Rectangle {
+        x: 0;
+        y: (i + 1) * root.step;
+        width: root.width;
+        height: 1px;
+        background: Theme.grid;
+    }
+    @children
+}
+
+// Tampon du verdict, qui s'écrase sur la carte : ◯ pour juste, ✕ pour raté.
+export component Stamp inherits Rectangle {
+    in property <bool> ok;
+    property <float> k: 2.2;
+    animate k { duration: 190ms; easing: ease-in; }
+    width: 74px;
+    height: 74px;
+    init => { root.k = 1; }
+    Path {
+        width: 74px * root.k;
+        height: 74px * root.k;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        opacity: clamp(1.9 - root.k, 0.15, 0.92);
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: Theme.red;
+        stroke-width: (root.ok ? 8px : 10px) * root.k;
+        stroke-line-cap: round;
+        fill: transparent;
+        commands: root.ok ? "M 53 12 C 77 13 89 31 87 54 C 85 77 68 89 46 87 C 23 85 11 68 13 45 C 15 24 31 11 56 13" : "M 18 24 C 40 44 62 64 84 80 M 80 17 C 60 40 40 62 20 84";
+    }
+}
+
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    height: 46px;
+    border-radius: 13px;
+    background: Theme.tint;
+    HorizontalLayout {
+        padding: 3px;
+        for o[i] in root.options: Rectangle {
+            horizontal-stretch: 1;
+            preferred-width: 50px;
+            border-radius: 11px;
+            background: root.current == i ? Theme.fill : transparent;
+            Text {
+                width: parent.width - 4px;
+                text: o;
+                color: root.current == i ? Theme.on-fill : Theme.ink;
+                font-size: 15px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            TouchArea { clicked => { root.picked(i); } }
+        }
+    }
+}

@@ -1,0 +1,112 @@
+import { Theme, Btn, Paper } from "theme.slint";
+
+export struct MissedItem { fr: string, ja: string }
+
+export global Summary {
+    in property <string> score;
+    in property <string> phrase;
+    in property <string> arc;
+    in property <[MissedItem]> missed;
+    callback redo();
+    callback again();
+    callback home();
+}
+
+export component SummaryPage inherits Rectangle {
+    in property <length> safe-top;
+    in property <length> safe-bottom;
+    VerticalLayout {
+        padding: 16px;
+        padding-top: root.safe-top + 6px;
+        padding-bottom: root.safe-bottom;
+        spacing: 12px;
+        Paper {
+            height: 211px;
+            Rectangle {
+                y: 14px;
+                width: 140px;
+                height: 140px;
+                Path {
+                    viewbox-width: 100;
+                    viewbox-height: 100;
+                    stroke: Theme.line;
+                    stroke-width: 10px;
+                    fill: transparent;
+                    commands: "M 50 6 A 44 44 0 1 1 49.9 6";
+                }
+                Path {
+                    viewbox-width: 100;
+                    viewbox-height: 100;
+                    stroke: Theme.red;
+                    stroke-width: 10px;
+                    stroke-line-cap: round;
+                    fill: transparent;
+                    commands: Summary.arc;
+                }
+                Text {
+                    text: Summary.score;
+                    color: Theme.ink;
+                    font-size: 30px;
+                    font-weight: 800;
+                }
+            }
+            Text {
+                y: 168px;
+                text: Summary.phrase;
+                color: Theme.ink;
+                font-size: 18px;
+                font-weight: 600;
+            }
+        }
+        scroll := Flickable {
+            vertical-stretch: 1;
+            min-height: 60px;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                width: scroll.width;
+                alignment: start;
+                spacing: 8px;
+                if Summary.missed.length > 0: Text {
+                    text: "À retravailler";
+                    color: Theme.ink;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                for m in Summary.missed: Rectangle {
+                    background: Theme.paper;
+                    border-radius: 12px;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 2px;
+                        Text {
+                            text: m.fr;
+                            color: Theme.ink-soft;
+                            font-size: 15px;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: m.ja;
+                            color: Theme.ink;
+                            font-size: 21px;
+                            wrap: char-wrap;
+                        }
+                    }
+                }
+            }
+        }
+        if Summary.missed.length > 0: Btn {
+            text: "Refaire les ratées";
+            clicked => { Summary.redo(); }
+        }
+        Btn {
+            text: "Nouvelle série";
+            kind: Summary.missed.length > 0 ? 1 : 0;
+            clicked => { Summary.again(); }
+        }
+        Btn {
+            text: "Retour à l'accueil";
+            kind: 1;
+            clicked => { Summary.home(); }
+        }
+    }
+}
