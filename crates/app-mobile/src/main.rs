@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use kado_core::cards::{Card, Course, DECKS, Deck};
 use kado_core::check::{self, Verdict};
 use kado_core::romaji::Romanizer;
-use kado_core::srs::{self, Dir, KNOWN_BOX, Progress, Rng, Session, Settings, Unit};
+use kado_core::srs::{self, Daily, Dir, KNOWN_BOX, Progress, Rng, Session, Settings, Unit};
 use kado_core::store;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -57,6 +57,7 @@ struct App {
     romanizer: Romanizer,
     settings: Settings,
     progress: Progress,
+    daily: Daily,
     path: PathBuf,
     save_error: String,
     rng: Rng,
@@ -69,7 +70,8 @@ struct App {
 
 impl App {
     fn save(&mut self) {
-        self.save_error = match store::save(&self.path, &self.settings, &self.progress) {
+        self.save_error = match store::save(&self.path, &self.settings, &self.progress, &self.daily)
+        {
             Ok(()) => String::new(),
             Err(e) => format!("Sauvegarde impossible : {e}"),
         };
@@ -87,6 +89,16 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let home = ui.global::<Home>();
         let day = today();
+        // Nouveau jour, ou aucun mot tiré (paquets vides) : on tire les mots du jour.
+        if self.daily.day != day || self.daily.ids.is_empty() {
+            self.daily = Daily::pick(&self.course, &self.settings, &self.progress, day);
+            self.save();
+        }
+        let (learned, total) = self
+            .daily
+            .count(&self.course, &self.settings, &self.progress);
+        home.set_daily_learned(learned as i32);
+        home.set_daily_total(total as i32);
         let (mut due, mut fresh, mut known) = (0, 0, 0);
         let units = self.settings.units(&self.course);
         for u in &units {
@@ -523,7 +535,7 @@ fn arc(ratio: f32) -> String {
 fn main() -> Result<(), slint::PlatformError> {
     let course = Course::load();
     let path = data_dir().join("progress.json");
-    let (settings, progress) = store::load(&path, &course);
+    let (settings, progress, daily) = store::load(&path, &course);
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name(
@@ -550,6 +562,7 @@ fn main() -> Result<(), slint::PlatformError> {
         course,
         settings,
         progress,
+        daily,
         path,
         save_error: String::new(),
         rng: Rng(now().as_nanos() as u64),
@@ -601,6 +614,12 @@ fn main() -> Result<(), slint::PlatformError> {
         a.change(|_| ())
     });
     on!(home, on_start, |a| a.start(None));
+    on!(home, on_start_daily, |a| {
+        let units = a
+            .daily
+            .units(&a.course, &a.settings, &a.progress, &mut a.rng);
+        a.start(Some(units))
+    });
 
     let study = ui.global::<Study>();
     study.set_particles(model(PARTICLES.iter().map(|p| (*p).into()).collect()));

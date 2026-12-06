@@ -6,9 +6,14 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use crate::cards::Course;
-use crate::srs::{Progress, Settings, State};
+use crate::srs::{Daily, Progress, Settings, State};
 
-pub fn save(path: &Path, settings: &Settings, progress: &Progress) -> io::Result<()> {
+pub fn save(
+    path: &Path,
+    settings: &Settings,
+    progress: &Progress,
+    daily: &Daily,
+) -> io::Result<()> {
     let cards: Map<String, Value> = progress
         .iter()
         .map(|(k, s)| (k.clone(), json!([s.level, s.due])))
@@ -21,6 +26,7 @@ pub fn save(path: &Path, settings: &Settings, progress: &Progress) -> io::Result
             "shuffle": settings.shuffle, "romaji": settings.romaji,
         },
         "progress": cards,
+        "daily": { "day": daily.day, "ids": daily.ids },
     });
     let tmp = path.with_extension("tmp");
     let mut f = File::create(&tmp)?;
@@ -30,16 +36,17 @@ pub fn save(path: &Path, settings: &Settings, progress: &Progress) -> io::Result
     fs::rename(&tmp, path)
 }
 
-pub fn load(path: &Path, course: &Course) -> (Settings, Progress) {
+pub fn load(path: &Path, course: &Course) -> (Settings, Progress, Daily) {
     let mut settings = Settings::default_for(course);
     let mut progress = Progress::new();
+    let mut daily = Daily::default();
     let Ok(bytes) = fs::read(path) else {
-        return (settings, progress);
+        return (settings, progress, daily);
     };
     let Ok(root) = serde_json::from_slice::<Value>(&bytes) else {
         // Fichier abîmé : on le garde de côté avant de repartir de zéro.
         let _ = fs::copy(path, path.with_extension("damaged"));
-        return (settings, progress);
+        return (settings, progress, daily);
     };
     let s = &root["settings"];
     if let Some(d) = s["decks"].as_array() {
@@ -61,7 +68,15 @@ pub fn load(path: &Path, course: &Course) -> (Settings, Progress) {
             progress.insert(k.clone(), State { level, due });
         }
     }
-    (settings, progress)
+    let d = &root["daily"];
+    daily.day = d["day"].as_i64().unwrap_or(0);
+    daily.ids = d["ids"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| Some(v.as_str()?.to_string()))
+        .collect();
+    (settings, progress, daily)
 }
 
 #[cfg(test)]
@@ -86,10 +101,14 @@ mod tests {
             due: 20800,
         };
         let progress = Progress::from([("4v57e9mltf".to_string(), state)]);
+        let daily = Daily {
+            day: 20800,
+            ids: vec!["d1319210".into(), "j65e5".into()],
+        };
         for _ in 0..2 {
-            save(&path, &settings, &progress).unwrap();
+            save(&path, &settings, &progress, &daily).unwrap();
         }
-        assert_eq!(load(&path, &course), (settings, progress));
+        assert_eq!(load(&path, &course), (settings, progress, daily));
         fs::remove_dir_all(dir).unwrap();
     }
 }

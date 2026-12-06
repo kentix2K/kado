@@ -196,6 +196,98 @@ pub fn compose(
     picks.units
 }
 
+/// Nombre de mots nouveaux tirés chaque jour.
+pub const DAILY: usize = 20;
+/// Paquets de mots : les phrases, particules et conjugaisons n'entrent pas dans les mots du jour.
+const WORD_DECKS: [Deck; 5] = [Deck::V, Deck::H, Deck::T, Deck::J, Deck::D];
+
+/// Les mots du jour : tirés une fois par jour, puis gardés jusqu'au lendemain.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Daily {
+    pub day: i64,
+    pub ids: Vec<String>,
+}
+
+impl Daily {
+    /// Tire au hasard `DAILY` cartes jamais vues parmi les paquets et leçons choisis.
+    pub fn pick(course: &Course, settings: &Settings, progress: &Progress, day: i64) -> Daily {
+        let mut pool: Vec<usize> = settings
+            .units(course)
+            .into_iter()
+            .map(|u| u.card)
+            .filter(|&i| {
+                let c = &course.cards[i];
+                WORD_DECKS.contains(&c.deck)
+                    && [Dir::F, Dir::K]
+                        .iter()
+                        .all(|&d| !progress.contains_key(&key(c, d)))
+            })
+            .collect();
+        pool.dedup();
+        let mut rng = Rng((day as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x6B61_646F);
+        rng.shuffle(&mut pool);
+        pool.truncate(DAILY);
+        Daily {
+            day,
+            ids: pool.iter().map(|&i| course.cards[i].id.clone()).collect(),
+        }
+    }
+
+    /// Les cartes du jour, et pour chacune les sens pas encore réussis.
+    pub fn todo(
+        &self,
+        course: &Course,
+        settings: &Settings,
+        progress: &Progress,
+    ) -> Vec<(usize, Vec<Unit>)> {
+        self.ids
+            .iter()
+            .filter_map(|id| course.cards.iter().position(|c| &c.id == id))
+            .map(|i| {
+                let c = &course.cards[i];
+                let left = settings
+                    .dirs(c.deck)
+                    .iter()
+                    .filter(|&&d| progress.get(&key(c, d)).is_none_or(|s| s.level == 0))
+                    .map(|&dir| Unit { card: i, dir })
+                    .collect();
+                (i, left)
+            })
+            .collect()
+    }
+
+    /// (mots appris, mots du jour).
+    pub fn count(
+        &self,
+        course: &Course,
+        settings: &Settings,
+        progress: &Progress,
+    ) -> (usize, usize) {
+        let todo = self.todo(course, settings, progress);
+        (
+            todo.iter().filter(|(_, l)| l.is_empty()).count(),
+            todo.len(),
+        )
+    }
+
+    /// La série des mots du jour pas encore appris, mélangée.
+    pub fn units(
+        &self,
+        course: &Course,
+        settings: &Settings,
+        progress: &Progress,
+        rng: &mut Rng,
+    ) -> Vec<Unit> {
+        let mut out: Vec<Unit> = self
+            .todo(course, settings, progress)
+            .into_iter()
+            .flat_map(|(_, l)| l)
+            .collect();
+        rng.shuffle(&mut out);
+        out
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Item {
     unit: Unit,
@@ -322,6 +414,36 @@ mod tests {
         assert_eq!(p[&k], State { level: 1, due: 101 });
         s.next();
         assert!(s.current().is_none());
+    }
+
+    #[test]
+    fn daily_words() {
+        let course = Course::load();
+        let mut st = Settings::default_for(&course);
+        st.decks = [true, true, true, true, false, false, true, true];
+        let mut p = Progress::new();
+        let d = Daily::pick(&course, &st, &p, 20_000);
+        assert_eq!(d, Daily::pick(&course, &st, &p, 20_000));
+        assert_ne!(d, Daily::pick(&course, &st, &p, 20_001));
+        assert_eq!(d.count(&course, &st, &p), (0, DAILY));
+        let ids: HashSet<&String> = d.ids.iter().collect();
+        assert_eq!(ids.len(), DAILY);
+        let units = d.units(&course, &st, &p, &mut Rng(3));
+        assert_eq!(units.len(), DAILY);
+        for u in &units {
+            let c = &course.cards[u.card];
+            assert!(WORD_DECKS.contains(&c.deck));
+            p.insert(key(c, u.dir), State { level: 0, due: 0 });
+        }
+        // Raté : encore à apprendre. Réussi : appris, et ne revient plus dans la série du jour.
+        assert_eq!(d.count(&course, &st, &p), (0, DAILY));
+        let c = &course.cards[units[0].card];
+        p.insert(key(c, units[0].dir), State { level: 1, due: 1 });
+        assert_eq!(d.count(&course, &st, &p), (1, DAILY));
+        assert_eq!(d.units(&course, &st, &p, &mut Rng(3)).len(), DAILY - 1);
+        // Le lendemain, aucun mot déjà vu n'est retiré.
+        let next = Daily::pick(&course, &st, &p, 20_001);
+        assert!(next.ids.iter().all(|id| !ids.contains(id)));
     }
 
     #[test]

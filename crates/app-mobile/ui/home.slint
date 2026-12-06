@@ -8,6 +8,8 @@ export global Home {
     in property <int> fresh;
     in property <int> known;
     in property <int> available;
+    in property <int> daily-learned;
+    in property <int> daily-total;
     in property <[DeckItem]> decks;
     in property <[LessonItem]> lessons;
     in property <int> dir;
@@ -26,6 +28,7 @@ export global Home {
     callback set-romaji(bool);
     callback reset();
     callback start();
+    callback start-daily();
 }
 
 component Counter inherits Rectangle {
@@ -145,6 +148,50 @@ export component HomePage inherits Rectangle {
                     Counter { value: Home.known; label: "acquises"; tint: Theme.green; }
                 }
             }
+            Paper {
+                height: daily.preferred-height;
+                daily := VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        Title { text: "Mots du jour"; }
+                        Text {
+                            text: Home.daily-learned + " / " + Home.daily-total;
+                            color: Home.daily-total > 0 && Home.daily-learned == Home.daily-total ? Theme.green : Theme.ink;
+                            font-size: 18px;
+                            font-weight: 800;
+                            horizontal-alignment: right;
+                        }
+                    }
+                    Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.line;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * Home.daily-learned / max(Home.daily-total, 1);
+                            border-radius: 3px;
+                            background: Theme.green;
+                        }
+                    }
+                    if Home.daily-total == 0: Text {
+                        text: "Plus aucun mot nouveau dans les paquets choisis : ajoute un paquet ou des leçons.";
+                        color: Theme.ink-soft;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    if Home.daily-total > 0 && Home.daily-learned == Home.daily-total: Text {
+                        text: "Les mots du jour sont appris. Ils reviendront en révision dans « Commencer ».";
+                        color: Theme.ink-soft;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    if Home.daily-learned < Home.daily-total: Btn {
+                        text: Home.daily-learned == 0 ? "Apprendre les mots du jour" : "Continuer les mots du jour";
+                        clicked => { Home.start-daily(); }
+                    }
+                }
+            }
             if Home.error != "": Text {
                 text: Home.error;
                 color: Theme.red;
@@ -161,7 +208,7 @@ export component HomePage inherits Rectangle {
             }
 
             Text {
-                text: "Kana, kanji et DLC 1 ne dépendent pas des leçons. Kana et kanji : lecture ; « Les deux » ajoute le tracé de mémoire.";
+                text: "Mots du jour : 20 mots jamais vus, tirés chaque jour dans les paquets choisis (sauf phrases, particules et conjugaison). Kana, kanji et DLC 1 ne dépendent pas des leçons. Kana et kanji : lecture ; « Les deux » ajoute le tracé de mémoire.";
                 color: Theme.ink-soft;
                 font-size: 13px;
                 wrap: word-wrap;
